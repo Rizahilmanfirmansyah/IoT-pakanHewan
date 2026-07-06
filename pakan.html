@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Smart Feeder IoT</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+
+<style>
+body { background:#f5f7fb; }
+.card { border-radius:15px; }
+#status { font-weight:bold; }
+</style>
+</head>
+
+<body>
+
+<div class="container mt-5">
+
+    <div class="text-center mb-4">
+        <h2>Smart Feeder IoT Dashboard</h2>
+        <p>
+            Status Broker:
+            <span id="status" class="text-danger">Terputus</span>
+        </p>
+    </div>
+
+    <div class="row justify-content-center">
+
+        <!-- STATUS -->
+        <div class="col-md-4 mb-3">
+            <div class="card shadow p-3 text-center">
+                <h5>Status Feeder</h5>
+                <h3 id="feederStatus" class="text-primary">Menunggu...</h3>
+            </div>
+        </div>
+
+        <!-- STOCK (UPGRADE) -->
+        <div class="col-md-4 mb-3">
+            <div class="card shadow p-3 text-center">
+                <h5>Stock Pakan</h5>
+
+                <h3 id="stockText" class="text-success">-</h3>
+
+                <div class="progress mt-2">
+                    <div id="stockBar" class="progress-bar" style="width:0%">0%</div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- CONTROL -->
+        <div class="col-md-4 mb-3">
+            <div class="card shadow p-3 text-center">
+                <h5>Kontrol Pakan</h5>
+
+                <button class="btn btn-success mt-3 w-100" onclick="kirimMakan()">
+                     Beri Pakan
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- LOG -->
+    <div class="row justify-content-center mt-4">
+
+        <div class="col-md-10">
+            <div class="card shadow p-3">
+                <h5>📜 Log Aktivitas</h5>
+                <ul id="logList" class="list-group mt-2"></ul>
+                <button class="btn btn-sm btn-danger mt-3" onclick="clearLog()">Clear Log</button>
+            </div>
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+
+// ================= MQTT CONFIG =================
+var broker = "broker.hivemq.com";
+var port = 8884;
+
+var clientId = "feeder_web_" + Math.floor(Math.random() * 100000);
+var client = new Paho.MQTT.Client(broker, port, clientId);
+
+// ================= TOPIC =================
+const TOPIC_COMMAND = "pakan/command";
+const TOPIC_STATUS  = "pakan/status";
+const TOPIC_STOCK   = "pakan/stock";
+
+// ================= LOG =================
+let logData = [];
+
+// load log
+window.onload = function(){
+    let saved = localStorage.getItem("logData");
+    if(saved){
+        logData = JSON.parse(saved);
+        renderLog();
+    }
+};
+
+// ================= MQTT =================
+client.onConnectionLost = onConnectionLost;
+client.onMessageArrived = onMessageArrived;
+
+client.connect({
+    useSSL: true,
+    onSuccess: onConnect,
+    onFailure: (e)=>console.log(e)
+});
+
+// ================= CONNECT =================
+function onConnect() {
+
+    document.getElementById("status").innerHTML = "Terhubung";
+    document.getElementById("status").className = "text-success";
+
+    client.subscribe(TOPIC_STATUS);
+    client.subscribe(TOPIC_STOCK);
+
+    tambahLog("MQTT Connected");
+}
+
+// ================= MESSAGE =================
+function onMessageArrived(message) {
+
+    let topic = message.destinationName;
+    let msg = message.payloadString;
+
+    if(topic === TOPIC_STATUS){
+
+        document.getElementById("feederStatus").innerHTML = msg;
+        tambahLog("Status: " + msg);
+    }
+
+    if(topic === TOPIC_STOCK){
+
+        let val = parseInt(msg);
+
+        document.getElementById("stockText").innerText = val + "%";
+
+        let bar = document.getElementById("stockBar");
+        bar.style.width = val + "%";
+        bar.innerText = val + "%";
+
+        bar.className = "progress-bar";
+
+        if(val > 60){
+            bar.classList.add("bg-success");
+        }
+        else if(val > 30){
+            bar.classList.add("bg-warning");
+        }
+        else {
+            bar.classList.add("bg-danger");
+            tambahLog("⚠️ Stock rendah!");
+        }
+
+        tambahLog("Stock: " + val + "%");
+    }
+}
+
+// ================= LOST =================
+function onConnectionLost(){
+    document.getElementById("status").innerHTML = "Terputus";
+    document.getElementById("status").className = "text-danger";
+}
+
+// ================= SEND =================
+function kirimMakan(){
+
+    if(client.isConnected()){
+
+        let msg = new Paho.MQTT.Message("makan");
+        msg.destinationName = TOPIC_COMMAND;
+        client.send(msg);
+
+        tambahLog("Perintah: makan dikirim");
+    }
+}
+
+// ================= LOG SYSTEM =================
+function tambahLog(text){
+
+    let time = new Date().toLocaleTimeString();
+    let item = `[${time}] ${text}`;
+
+    logData.unshift(item);
+
+    if(logData.length > 10){
+        logData.pop();
+    }
+
+    localStorage.setItem("logData", JSON.stringify(logData));
+    renderLog();
+}
+
+function renderLog(){
+
+    let el = document.getElementById("logList");
+    el.innerHTML = "";
+
+    logData.forEach(i=>{
+        let li = document.createElement("li");
+        li.className = "list-group-item";
+        li.innerText = i;
+        el.appendChild(li);
+    });
+}
+
+function clearLog(){
+    logData = [];
+    localStorage.removeItem("logData");
+    renderLog();
+}
+
+</script>
+
+</body>
+</html>
